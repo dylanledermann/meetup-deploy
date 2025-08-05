@@ -1,0 +1,89 @@
+# To run the docker stack:
+# docker stack deploy -c docker-compose.yml meetup
+# To stop the docker stack:
+# docker stack rm meetup
+# To view the logs:
+# docker service logs meetup_meetupbackend
+
+services:
+    # Backend service
+  meetupbackend:
+    image: ${DOCKER_REGISTRY-}meetup-backend-net
+    secrets:
+      - connection_string
+      - secret_key
+      - issuer
+      - audience
+    ports:
+      - ${PORT:-7152}:${PORT:-7152}
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Production
+      - ASPNETCORE_URLS=http://+:${PORT:-7152}
+    depends_on:
+      - meetup-db
+    networks:
+      - meetup-network
+
+    # Frontend service
+  meetup-frontend:
+    image: ${DOCKER_REGISTRY-}meetup-frontend
+    environment:
+      NODE_ENV: production
+    ports:
+      - 3000:3000
+    networks:
+      - meetup-network
+
+      # Database service
+  meetup-db:
+    image: ${DOCKER_REGISTRY-}postgres
+    user: postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: meetup-db
+      POSTGRES_PASSWORD_FILE: "/run/secrets/db_password"
+    secrets:
+      - db_password
+    ports:
+      - ${DB_PORT:-5432}:5432
+    healthcheck:
+      test: [ "CMD", "pg_isready" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - meetup_db_data:/var/lib/postgresql/data
+    networks: 
+      - meetup-network
+  nginx:
+    image: nginx:latest
+    ports:
+      - 80:80
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf
+    depends_on:
+      - meetupbackend
+      - meetup-frontend
+    networks:
+      - meetup-network
+
+volumes:
+    meetup_db_data:
+        external: false
+
+networks:
+  meetup-network:
+    external: true
+    name: meetup-network
+
+secrets:
+    connection_string:
+        external: true
+    secret_key:
+        external: true
+    issuer: 
+        external: true
+    audience:
+        external: true
+    db_password:
+        external: true
